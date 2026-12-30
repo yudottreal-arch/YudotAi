@@ -29,7 +29,12 @@ object AppLauncher {
         val key = clean(name)
         if (key.isEmpty()) return say("Sebutkan nama aplikasinya.", "Tell me the app name.", false)
         val exact = apps.filter { clean(it.first) == key }
-        val found = exact.ifEmpty { apps.filter { clean(it.first).contains(key) } }
+        var found = exact.ifEmpty { apps.filter { clean(it.first).contains(key) } }
+        if (found.isEmpty() && key.length >= 4) {
+            val close = apps.map { it to Commands.distance(clean(it.first), key) }.filter { it.second <= maxOf(1, key.length / 4) }
+            val best = close.minOfOrNull { it.second }
+            found = close.filter { it.second == best }.map { it.first }
+        }
 
         val system = if (open == null) null else when (name) {
             "pengaturan", "setelan", "settings" -> Intent(Settings.ACTION_SETTINGS)

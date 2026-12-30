@@ -73,16 +73,17 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
             state = AiState.Processing
             delay(400)
             var ok = true
-            val launched = AppLauncher.handle(getApplication(), text, english)
+            val command = Commands.normalize(text)
+            val launched = AppLauncher.handle(getApplication(), command, english)
             if (launched != null) ok = launched.second
             val reply = when {
                 launched != null -> launched.first
-                Regex("baterai|battery", RegexOption.IGNORE_CASE).containsMatchIn(text) -> {
+                Regex("baterai|battery", RegexOption.IGNORE_CASE).containsMatchIn(command) -> {
                     val b = getApplication<Application>().getSystemService(Context.BATTERY_SERVICE) as BatteryManager
                     val level = b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
                     if (english) "Your battery is at $level percent." else "Baterai HP Anda $level persen."
                 }
-                Regex("\\b(jam|pukul|time)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text) -> {
+                Regex("\\b(jam|pukul|time)\\b", RegexOption.IGNORE_CASE).containsMatchIn(command) -> {
                     val now = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date())
                     if (english) "It is $now." else "Sekarang pukul $now."
                 }
