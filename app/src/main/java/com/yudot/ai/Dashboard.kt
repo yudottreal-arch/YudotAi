@@ -1,0 +1,80 @@
+package com.yudot.ai
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+
+private fun Modifier.glass() = background(Color.White.copy(alpha = .06f), RoundedCornerShape(18.dp))
+    .border(1.dp, Cyan.copy(alpha = .25f), RoundedCornerShape(18.dp))
+
+@Composable
+fun Dashboard(vm: DashboardViewModel = viewModel()) {
+    var input by rememberSaveable { mutableStateOf("") }
+    var settings by rememberSaveable { mutableStateOf(false) }
+    var lowPower by rememberSaveable { mutableStateOf(false) }
+    val submit = { if (vm.state != AiState.Off) { vm.send(input); input = "" } }
+
+    Column(Modifier.fillMaxSize().background(Night).safeDrawingPadding().padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("YUDOT AI", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(if (vm.online) "Internet tersambung" else "Tidak ada internet",
+                    color = if (vm.online) Cyan else Color(0xFFFFB454), fontSize = 12.sp)
+            }
+            IconButton({ settings = true }) { Icon(Icons.Default.Settings, "Pengaturan", tint = Cyan) }
+        }
+        AiOrb(vm.state, lowPower)
+        Text(vm.state.label, color = Color.White)
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp).glass().padding(12.dp),
+            reverseLayout = true, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(vm.messages.asReversed()) {
+                Text((if (it.fromUser) "Anda: " else "Yudot: ") + it.text,
+                    color = if (it.fromUser) Cyan else Color.White)
+            }
+            if (vm.messages.isEmpty()) item { Text("Coba ketik: berapa baterai HP saya?", color = Color.LightGray) }
+        }
+        OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth(),
+            placeholder = { Text("Ketik perintah") }, singleLine = true, enabled = vm.state != AiState.Off,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { submit() }))
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            OutlinedButton(vm::micInfo) { Text("Mikrofon") }
+            OutlinedButton(vm::stop) { Text("Hentikan") }
+            Button({ submit() }, enabled = vm.state != AiState.Off) { Text("Kirim") }
+        }
+    }
+    if (settings) AlertDialog(
+        onDismissRequest = { settings = false },
+        title = { Text("Pengaturan") },
+        text = {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("AI aktif", Modifier.weight(1f)); Switch(vm.state != AiState.Off, { vm.toggle() })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Mode hemat baterai", Modifier.weight(1f)); Switch(lowPower, { lowPower = it })
+                }
+                TextButton({ vm.messages.clear() }) { Text("Hapus riwayat") }
+            }
+        },
+        confirmButton = { TextButton({ settings = false }) { Text("Tutup") } })
+}
