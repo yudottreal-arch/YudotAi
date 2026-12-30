@@ -6,6 +6,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,6 +39,7 @@ fun Dashboard(vm: DashboardViewModel = viewModel()) {
     var settings by rememberSaveable { mutableStateOf(false) }
     var lowPower by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
+    var key by remember { mutableStateOf("") }
     var explain by rememberSaveable { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it) vm.listen() else vm.say("Izin mikrofon belum diberikan. Aktifkan di Setelan > Aplikasi > YUDOT AI > Izin.")
@@ -88,7 +92,15 @@ fun Dashboard(vm: DashboardViewModel = viewModel()) {
         onDismissRequest = { settings = false },
         title = { Text("Pengaturan") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("AI: " + if (vm.hasKey) "aktif" else "belum ada API key")
+                Text("Pertanyaan bebas dan riwayat terbaru dikirim ke Google Gemini. Jangan tulis data rahasia.", fontSize = 12.sp)
+                OutlinedTextField(key, { key = it }, label = { Text("API key Gemini") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation())
+                Row {
+                    TextButton({ vm.saveKey(key); key = "" }, enabled = key.isNotBlank()) { Text("Simpan key") }
+                    TextButton({ vm.saveKey("") }, enabled = vm.hasKey) { Text("Hapus key") }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("AI aktif", Modifier.weight(1f)); Switch(vm.state != AiState.Off, { vm.toggle() })
                 }
@@ -101,6 +113,9 @@ fun Dashboard(vm: DashboardViewModel = viewModel()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Bahasa Inggris", Modifier.weight(1f)); Switch(vm.english, { vm.english = it })
                 }
+                Text("Baca layar: " + if (ScreenReader.instance != null) "aktif" else "belum aktif")
+                Text("Izin Aksesibilitas membuat Yudot bisa melihat isi layar. Yudot hanya membacanya saat Anda memintanya.", fontSize = 12.sp)
+                TextButton({ settings = false; context.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) { Text("Aktifkan baca layar") }
                 TextButton({ vm.messages.clear() }) { Text("Hapus riwayat") }
             }
         },

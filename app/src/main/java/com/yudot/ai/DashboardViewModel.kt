@@ -15,13 +15,16 @@ import kotlinx.coroutines.*
 enum class AiState(val label: String) {
     Standby("Siap"), Listening("Mendengarkan"), Processing("Memproses"), Success("Berhasil"), Off("Nonaktif")
 }
-data class Message(val fromUser: Boolean, val text: String)
+data class Message(val fromUser: Boolean, val text: String, val private: Boolean = false)
 
 class DashboardViewModel(app: Application) : AndroidViewModel(app) {
     var state by mutableStateOf(AiState.Standby); private set
     var online by mutableStateOf(false); private set
     val messages = mutableStateListOf<Message>()
     private var job: Job? = null
+    private val store = Store(app)
+    var hasKey by mutableStateOf(store.apiKey.isNotEmpty()); private set
+    fun saveKey(key: String) { store.apiKey = key; hasKey = store.apiKey.isNotEmpty() }
     private val voice = Voice(app)
     var heard by mutableStateOf(""); private set
     var english by mutableStateOf(false)
@@ -35,7 +38,11 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
         override fun onLost(n: Network) { viewModelScope.launch { online = false } }
     }
 
-    init { network.registerDefaultNetworkCallback(callback) }
+    init {
+        network.registerDefaultNetworkCallback(callback)
+        messages.addAll(store.load())
+        viewModelScope.launch { snapshotFlow { messages.toList() }.collect { store.save(it) } }
+    }
     override fun onCleared() { voice.release(); network.unregisterNetworkCallback(callback) }
 
     fun listen() {
@@ -62,7 +69,7 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
         if (!muted) voice.speak(text, "id-ID")
     }
     fun toggleMute() { muted = !muted; if (muted) voice.silence() }
-    private fun halt() { job?.cancel(); voice.cancel(); voice.silence(); heard = "" }
+    private fun halt() { ScreenReader.instance?.cancel(); job?.cancel(); voice.cancel(); voice.silence(); heard = "" }
 
     fun send(input: String) {
         val text = input.trim()
@@ -76,7 +83,18 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
             val command = Commands.normalize(text)
             val launched = AppLauncher.handle(getApplication(), command, english)
             if (launched != null) ok = launched.second
+            val screen = Regex("\\b(baca|bacakan|jelaskan|lihat) (isi )?layar|read (the )?screen").containsMatchIn(command)
+            val reader = ScreenReader.instance
+            if (screen) {
+                ok = reader != null
+                reader?.readLater { result ->
+                    messages.add(Message(false, result, true))
+                    if (!muted) voice.speak(result.take(600), "id-ID")
+                }
+            }
             val reply = when {
+                screen -> if (reader != null) "Buka aplikasi yang mau dibaca. Saya baca dalam 5 detik."
+                    else "Baca layar belum aktif. Buka Pengaturan Yudot, lalu ketuk Aktifkan baca layar."
                 launched != null -> launched.first
                 Regex("baterai|battery", RegexOption.IGNORE_CASE).containsMatchIn(command) -> {
                     val b = getApplication<Application>().getSystemService(Context.BATTERY_SERVICE) as BatteryManager
@@ -87,14 +105,20 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
                     val now = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date())
                     if (english) "It is $now." else "Sekarang pukul $now."
                 }
+                hasKey -> {
+                    val answer = Brain.ask(store.apiKey, messages.filter { !it.private }, english)
+                    ok = answer.second
+                    val wanted = if (answer.first.startsWith("BUKA:")) answer.first.removePrefix("BUKA:").trim().lowercase() else null
+                    val done = wanted?.let { AppLauncher.handle(getApplication(), "buka $it", english) }
+                    if (done != null) { ok = done.second; done.first } else answer.first
+                }
                 else -> {
                     ok = false
-                    if (english) "I can open apps and check the battery and time."
-                    else "Saya bisa membuka aplikasi serta mengecek baterai dan jam."
+                    "Perintah belum dikenali. Untuk tanya bebas, isi API key AI di Pengaturan."
                 }
             }
-            messages.add(Message(false, reply))
-            if (!muted) voice.speak(reply, lang)
+            messages.add(Message(false, reply, launched != null && "\n" in reply))
+            if (!muted) voice.speak(reply.take(600), lang)
             if (ok) { state = AiState.Success; delay(1500) }
             state = AiState.Standby
         }
