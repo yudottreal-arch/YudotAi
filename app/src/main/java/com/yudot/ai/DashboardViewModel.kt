@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
+import android.speech.SpeechRecognizer
 import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -21,6 +22,11 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
     var online by mutableStateOf(false); private set
     val messages = mutableStateListOf<Message>()
     private var job: Job? = null
+    private val voice = Voice(app)
+    var heard by mutableStateOf(""); private set
+    var english by mutableStateOf(false)
+    var muted by mutableStateOf(false); private set
+    private val lang get() = if (english) "en-US" else "id-ID"
     private val network = app.getSystemService(ConnectivityManager::class.java)
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(n: Network, c: NetworkCapabilities) {
@@ -30,27 +36,65 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init { network.registerDefaultNetworkCallback(callback) }
-    override fun onCleared() = network.unregisterNetworkCallback(callback)
+    override fun onCleared() { voice.release(); network.unregisterNetworkCallback(callback) }
+
+    fun listen() {
+        if (state == AiState.Off) return
+        job?.cancel()
+        heard = ""
+        state = AiState.Listening
+        val started = voice.listen(lang, { heard = it }, { heard = ""; if (it.isBlank()) fail(SpeechRecognizer.ERROR_NO_MATCH) else send(it) }, ::fail)
+        if (!started) { state = AiState.Standby; say("Pengenalan suara tidak tersedia. Aktifkan atau perbarui aplikasi Google.") }
+    }
+    private fun fail(code: Int) {
+        heard = ""
+        state = AiState.Standby
+        say(when (code) {
+            SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Saya tidak menangkapnya. Ketuk Mikrofon dan ulangi."
+            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Jaringan bermasalah. Periksa internet lalu coba lagi."
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Izin mikrofon ditolak. Periksa izin aplikasi ini dan aplikasi Google."
+            SpeechRecognizer.ERROR_AUDIO -> "Mikrofon tidak bisa dipakai. Tutup aplikasi lain yang memakainya."
+            else -> "Suara gagal diproses (kode $code). Coba lagi."
+        })
+    }
+    fun say(text: String) {
+        messages.add(Message(false, text))
+        if (!muted) voice.speak(text, "id-ID")
+    }
+    fun toggleMute() { muted = !muted; if (muted) voice.silence() }
+    private fun halt() { job?.cancel(); voice.cancel(); voice.silence(); heard = "" }
 
     fun send(input: String) {
         val text = input.trim()
         if (text.isEmpty() || state == AiState.Off) return
-        job?.cancel()
+        halt()
         messages.add(Message(true, text))
         job = viewModelScope.launch {
             state = AiState.Processing
             delay(400)
-            val ok = text.contains("baterai", true) || text.contains("battery", true)
-            val reply = if (ok) {
-                val level = getApplication<Application>().getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-                "Baterai HP Anda ${level.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)}%."
-            } else "Perintah ini belum bisa saya jalankan. Versi 0.1 baru bisa mengecek baterai."
+            var ok = true
+            val reply = when {
+                Regex("baterai|battery", RegexOption.IGNORE_CASE).containsMatchIn(text) -> {
+                    val b = getApplication<Application>().getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+                    val level = b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                    if (english) "Your battery is at $level percent." else "Baterai HP Anda $level persen."
+                }
+                Regex("\\b(jam|pukul|time)\\b", RegexOption.IGNORE_CASE).containsMatchIn(text) -> {
+                    val now = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date())
+                    if (english) "It is $now." else "Sekarang pukul $now."
+                }
+                else -> {
+                    ok = false
+                    if (english) "I can only check the battery and the time for now."
+                    else "Saya baru bisa mengecek baterai dan jam."
+                }
+            }
             messages.add(Message(false, reply))
+            if (!muted) voice.speak(reply, lang)
             if (ok) { state = AiState.Success; delay(1500) }
             state = AiState.Standby
         }
     }
-    fun stop() { job?.cancel(); if (state != AiState.Off) state = AiState.Standby }
-    fun toggle() { job?.cancel(); state = if (state == AiState.Off) AiState.Standby else AiState.Off }
-    fun micInfo() { messages.add(Message(false, "Perintah suara belum aktif. Fitur ini dibuat di Tahap 2.")) }
+    fun stop() { halt(); if (state != AiState.Off) state = AiState.Standby }
+    fun toggle() { halt(); state = if (state == AiState.Off) AiState.Standby else AiState.Off }
 }

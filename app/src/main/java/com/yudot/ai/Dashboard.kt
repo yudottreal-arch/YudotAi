@@ -1,5 +1,10 @@
 package com.yudot.ai
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -30,6 +35,16 @@ fun Dashboard(vm: DashboardViewModel = viewModel()) {
     var input by rememberSaveable { mutableStateOf("") }
     var settings by rememberSaveable { mutableStateOf(false) }
     var lowPower by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    var explain by rememberSaveable { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it) vm.listen() else vm.say("Izin mikrofon belum diberikan. Aktifkan di Setelan > Aplikasi > YUDOT AI > Izin.")
+    }
+    val mic = {
+        if (vm.state == AiState.Listening) vm.stop()
+        else if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) vm.listen()
+        else explain = true
+    }
     val submit = { if (vm.state != AiState.Off) { vm.send(input); input = "" } }
 
     Column(Modifier.fillMaxSize().background(Night).safeDrawingPadding().padding(16.dp),
@@ -52,16 +67,23 @@ fun Dashboard(vm: DashboardViewModel = viewModel()) {
             }
             if (vm.messages.isEmpty()) item { Text("Coba ketik: berapa baterai HP saya?", color = Color.LightGray) }
         }
+        if (vm.state == AiState.Listening) Text("Mikrofon aktif: " + vm.heard.ifEmpty { "silakan bicara" }, color = Cyan)
         OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth(),
             placeholder = { Text("Ketik perintah") }, singleLine = true, enabled = vm.state != AiState.Off,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { submit() }))
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            OutlinedButton(vm::micInfo) { Text("Mikrofon") }
+            OutlinedButton({ mic() }, enabled = vm.state != AiState.Off) { Text(if (vm.state == AiState.Listening) "Matikan mik" else "Mikrofon") }
             OutlinedButton(vm::stop) { Text("Hentikan") }
             Button({ submit() }, enabled = vm.state != AiState.Off) { Text("Kirim") }
         }
     }
+    if (explain) AlertDialog(
+        onDismissRequest = { explain = false },
+        title = { Text("Izin mikrofon") },
+        text = { Text("Mikrofon hanya aktif setelah Anda mengetuk tombolnya. Suara diproses oleh layanan pengenalan suara HP (misalnya Google), yang bisa mengirimnya lewat internet.") },
+        confirmButton = { TextButton({ explain = false; permission.launch(Manifest.permission.RECORD_AUDIO) }) { Text("Lanjut") } },
+        dismissButton = { TextButton({ explain = false }) { Text("Batal") } })
     if (settings) AlertDialog(
         onDismissRequest = { settings = false },
         title = { Text("Pengaturan") },
@@ -72,6 +94,12 @@ fun Dashboard(vm: DashboardViewModel = viewModel()) {
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Mode hemat baterai", Modifier.weight(1f)); Switch(lowPower, { lowPower = it })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Suara balasan", Modifier.weight(1f)); Switch(!vm.muted, { vm.toggleMute() })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Bahasa Inggris", Modifier.weight(1f)); Switch(vm.english, { vm.english = it })
                 }
                 TextButton({ vm.messages.clear() }) { Text("Hapus riwayat") }
             }
