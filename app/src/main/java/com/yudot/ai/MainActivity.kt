@@ -14,7 +14,7 @@ val Electric = Color(0xFF2F6BFF)
 
 class MainActivity : ComponentActivity() {
     private val vm: DashboardViewModel by viewModels()
-    override fun onStop() { super.onStop(); vm.stop() }
+    override fun onStop() { super.onStop(); if (vm.state == AiState.Listening) vm.stop() }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setBackgroundDrawableResource(android.R.color.black)

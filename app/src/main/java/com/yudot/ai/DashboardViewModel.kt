@@ -73,7 +73,10 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
             state = AiState.Processing
             delay(400)
             var ok = true
+            val launched = AppLauncher.handle(getApplication(), text, english)
+            if (launched != null) ok = launched.second
             val reply = when {
+                launched != null -> launched.first
                 Regex("baterai|battery", RegexOption.IGNORE_CASE).containsMatchIn(text) -> {
                     val b = getApplication<Application>().getSystemService(Context.BATTERY_SERVICE) as BatteryManager
                     val level = b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
@@ -85,8 +88,8 @@ class DashboardViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 else -> {
                     ok = false
-                    if (english) "I can only check the battery and the time for now."
-                    else "Saya baru bisa mengecek baterai dan jam."
+                    if (english) "I can open apps and check the battery and time."
+                    else "Saya bisa membuka aplikasi serta mengecek baterai dan jam."
                 }
             }
             messages.add(Message(false, reply))
